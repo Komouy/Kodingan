@@ -135,7 +135,7 @@ function promptForGeminiApiKey(
 
     input.title = "Atur API Key Gemini (Gratis)";
     input.prompt =
-      "Tempel API key dari Google AI Studio (diawali 'AQ.'). Belum punya? Klik ikon tautan (🔗) atau buku (📖) di kanan atas.";
+      "Tempel API key dari Google AI Studio (diawali 'AQ.'). Belum punya? Klik ikon tautan atau buku di kanan atas.";
     input.placeholder = "AQ....";
     input.password = true;
     input.ignoreFocusOut = true;

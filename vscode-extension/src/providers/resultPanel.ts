@@ -65,6 +65,8 @@ function wrap(title: string, body: string): string {
       --cm-text: var(--vscode-foreground);
       --cm-muted: var(--vscode-descriptionForeground);
       --cm-line: var(--vscode-widget-border, var(--vscode-panel-border));
+      --cm-correct: var(--vscode-testing-iconPassed, #84cc16);
+      --cm-incorrect: var(--vscode-errorForeground, #f87171);
     }
     body {
       margin: 0;
@@ -116,7 +118,7 @@ function wrap(title: string, body: string): string {
     .suggestion strong { color: var(--cm-lime); }
     .muted { color: var(--cm-muted); }
     .comprehension-quiz { border-left-color: var(--cm-lime); }
-    .quiz-question { margin: 0 0 10px; font-weight: 600; }
+    .quiz-question { margin: 0 0 10px; font-weight: 600; font-size: 14px; line-height: 1.65; }
     .quiz-option {
       display: block;
       width: 100%;
@@ -126,19 +128,46 @@ function wrap(title: string, body: string): string {
       text-align: left;
       background: var(--vscode-input-background);
       border: 1px solid var(--cm-line);
-      border-radius: 3px;
+      border-radius: 6px;
       cursor: pointer;
       font: inherit;
+      font-size: 14px;
+      line-height: 1.65;
     }
     .quiz-option:hover:not(:disabled) { border-color: var(--cm-lime); }
     .quiz-option:focus-visible { outline: 1px solid var(--cm-lime); }
     .quiz-option:disabled { cursor: default; opacity: 0.8; }
-    .quiz-option.is-correct { border-color: var(--cm-lime); }
-    .quiz-option.is-incorrect { border-color: var(--cm-lime-strong); }
-    .quiz-feedback { margin: 10px 0 0; }
-    .quiz-feedback.is-correct { color: var(--cm-lime); }
-    .quiz-feedback.is-incorrect { color: var(--cm-lime); }
+    .quiz-option.is-correct {
+      border-color: var(--cm-correct);
+      background: color-mix(in srgb, var(--cm-correct) 12%, var(--vscode-input-background));
+    }
+    .quiz-option.is-incorrect {
+      border-color: var(--cm-incorrect);
+      background: color-mix(in srgb, var(--cm-incorrect) 12%, var(--vscode-input-background));
+    }
+    .quiz-feedback {
+      margin: 10px 0 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .quiz-feedback.is-correct {
+      color: var(--cm-correct);
+      background: color-mix(in srgb, var(--cm-correct) 10%, transparent);
+    }
+    .quiz-feedback.is-incorrect {
+      color: var(--cm-incorrect);
+      background: color-mix(in srgb, var(--cm-incorrect) 10%, transparent);
+    }
     .quiz-feedback[hidden] { display: none; }
+    .quiz-available-note {
+      margin: 10px 0 0;
+      color: var(--cm-lime);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .quiz-available-note a { color: inherit; }
     ${codePanelStyles}
     ${sentenceRevealStyles}
   </style>
@@ -151,6 +180,7 @@ function wrap(title: string, body: string): string {
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
+    window.scrollTo(0, 0);
     ${codePanelScript}
     ${sentenceRevealScript}
     document.querySelectorAll(".quiz-options").forEach((group) => {
@@ -167,19 +197,15 @@ function wrap(title: string, body: string): string {
             option.disabled = true;
             if (index === correctIndex) option.classList.add("is-correct");
           });
-          button.classList.add(
-            selectedIndex === correctIndex ? "is-correct" : "is-incorrect"
-          );
-          feedback.textContent =
-            selectedIndex === correctIndex
-              ? "Tepat. " + (group.dataset.explanation || "")
-              : "Belum tepat. Jawaban yang benar: " +
-                (correctButton.textContent || "") +
-                ". " +
-                (group.dataset.explanation || "");
-          feedback.classList.add(
-            selectedIndex === correctIndex ? "is-correct" : "is-incorrect"
-          );
+          const isRight = selectedIndex === correctIndex;
+          button.classList.add(isRight ? "is-correct" : "is-incorrect");
+          feedback.textContent = isRight
+            ? "✓ Tepat. " + (group.dataset.explanation || "")
+            : "✕ Belum tepat. Jawaban yang benar: " +
+              (correctButton.textContent || "") +
+              ". " +
+              (group.dataset.explanation || "");
+          feedback.classList.add(isRight ? "is-correct" : "is-incorrect");
           feedback.hidden = false;
         });
       });
@@ -219,8 +245,8 @@ export function renderComprehensionQuiz(quiz: ComprehensionQuiz): string {
     )
     .join("");
 
-  return `<section class="comprehension-quiz">
-    <h2>Cek pemahaman</h2>
+  return `<section class="comprehension-quiz" id="quiz-pemahaman">
+    <h2>Quiz Pemahaman</h2>
     <p class="quiz-question">${escapeHtml(quiz.question)}</p>
     <div class="quiz-options" data-correct-index="${quiz.correct_index}" data-explanation="${escapeHtml(
       quiz.explanation

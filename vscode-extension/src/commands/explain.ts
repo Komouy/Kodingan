@@ -37,12 +37,17 @@ export async function explainSelectedCode(): Promise<void> {
           )
           .join("");
 
+        const hasQuiz = !result.has_error && isComprehensionQuiz(result.quiz);
+
         const html =
           section("Ringkasan", paragraph(result.summary)) +
           section("Konsep", list(result.concepts)) +
           section("Penjelasan per bagian", explanationHtml || paragraph("Tidak perlu uraian lebih lanjut.")) +
           section("Alur eksekusi", paragraph(result.execution_flow)) +
           section("Inti yang perlu diingat", paragraph(result.takeaway)) +
+          (hasQuiz
+            ? `<p class="quiz-available-note"><a href="#quiz-pemahaman">Quiz Pemahaman tersedia di bawah ↓</a></p>`
+            : "") +
           (result.has_error
             ? section(
                 "Petunjuk untuk ditelusuri",
@@ -53,10 +58,10 @@ export async function explainSelectedCode(): Promise<void> {
                     : "Telusuri kondisi dan nilai yang mungkin membuat alur kode menyimpang. Kodingin sengaja tidak memberikan solusi langsung."
                 )
               )
-            : isComprehensionQuiz(result.quiz)
+            : hasQuiz && result.quiz
               ? renderComprehensionQuiz(result.quiz)
               : section(
-                  "Cek pemahaman",
+                  "Quiz Pemahaman",
                   paragraph(
                     "Kuis belum tersedia untuk jawaban ini. Coba jalankan Memahami kode sekali lagi."
                   )

@@ -368,17 +368,6 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       .selection-strip .status.waiting { color: var(--cm-muted); background: var(--vscode-input-background); }
       .selection-strip .status.ready { color: var(--cm-lime); background: var(--vscode-input-background); }
       .selection-strip .selection-detail { margin-top: 0; color: var(--cm-muted); font-size: 12px; }
-    .status {
-      display: inline-block;
-      margin-top: 9px;
-      padding: 2px 7px;
-      border-radius: 2px;
-      font-size: 10px;
-      font-weight: 650;
-    }
-    .status.waiting { color: var(--cm-muted); background: var(--vscode-input-background); }
-    .status.ready { color: var(--cm-lime); background: var(--vscode-input-background); }
-    .selection-detail { display: block; margin-top: 6px; color: var(--cm-muted); font-size: 11px; }
       .card-btn {
       width: 100%;
       display: block;
@@ -436,7 +425,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       display: block;
       margin-top: 2px;
       color: var(--cm-muted);
-      font-size: 11px;
+      font-size: 12px;
     }
       .card-btn-primary .card-btn-note { color: var(--cm-button-fg); opacity: 0.8; }
       .card-btn-secondary .card-btn-title { color: var(--cm-lime); }
@@ -467,9 +456,8 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       margin-top: 8px;
       padding: 8px;
       resize: vertical;
-      color: var(--cm-text);
-      background: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
+      background: var(--vscode-input-background);
       border: 1px solid var(--vscode-input-border, var(--cm-line));
       border-radius: 3px;
         font: 12px/1.5 var(--vscode-font-family);
@@ -488,7 +476,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       outline-offset: 2px;
     }
       @media (prefers-reduced-motion: reduce) {
-        .card-btn, .action { transition: none; }
+        .card-btn, .card-btn-primary, .card-btn-secondary { transition: none; }
       }
   </style>
 </head>
@@ -539,12 +527,6 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
     <div class="section-label">Konteks Proyek</div>
     <div class="memory-card">${memoryControls}</div>
 
-  <div class="section-label">Konteks proyek</div>
-  <div class="memory-card">${memoryControls}</div>
-
-  <div class="section-label">Koneksi AI</div>
-  <div class="memory-card">${connectionControls}</div>
-
   <p class="footnote">Setelah membaca hasilnya, coba jelaskan kembali dengan kata-katamu sendiri atau terapkan idenya di kode.</p>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
@@ -593,12 +575,12 @@ function getSelectionState(): {
       message: "Blok fungsi atau beberapa baris di editor.",
     };
   }
-  if (code.length > 20_000) {
+  if (code.length > maxCodeChars) {
     return {
       ready: false,
       language: languageLabel(editor.document.languageId),
       lines: code.split(/\r\n|\r|\n/).length,
-      message: "Pilihan kode melebihi batas 20.000 karakter.",
+      message: `Pilihan kode melebihi batas ${maxCodeChars.toLocaleString()} karakter.`,
     };
   }
 

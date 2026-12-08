@@ -3,6 +3,8 @@ import { randomBytes } from "crypto";
 import { handleMissingGeminiKeyError } from "../commands/apiKey";
 import {
   api,
+  ComprehensionQuiz,
+  isComprehensionQuiz,
   LearningNoteDraft,
   maxMessageChars,
   MentorTurn,
@@ -14,6 +16,7 @@ import {
   registerCodePanelActions,
   renderCodePanel,
 } from "./codePanel";
+import { renderComprehensionQuiz } from "./resultPanel";
 import {
   sentenceRevealScript,
   sentenceRevealStyles,
@@ -1840,7 +1843,7 @@ export class MentorViewProvider {
 
     let lastScrollTop = messages.scrollTop;
     let isUserScrolling = false;
-    let scrollTimeout: number;
+    let scrollTimeout;
 
     function autoResizeInput() {
       input.style.height = 'auto';
@@ -1987,12 +1990,41 @@ export class MentorViewProvider {
         if (!content) return;
         const explanation = content.textContent || content.innerText || '';
         const userMsg = assistantMsg.previousElementSibling;
-        const question = userMsg && userMsg.classList.contains('msg.user') 
-          ? userMsg.querySelector('.message-content')?.textContent || '' 
+        const question = userMsg && userMsg.classList.contains('user')
+          ? userMsg.querySelector('.message-content')?.textContent || ''
           : '';
         btn.disabled = true;
         btn.textContent = 'Membuat kuis...';
         vscode.postMessage({ type: 'createQuiz', question, explanation });
+      });
+    });
+
+    // Interactive comprehension quiz answer handling
+    document.querySelectorAll('.quiz-options').forEach((group) => {
+      const buttons = Array.from(group.querySelectorAll('.quiz-option'));
+      buttons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const correctIndex = Number(group.dataset.correctIndex);
+          const selectedIndex = Number(button.dataset.index);
+          const correctButton = buttons[correctIndex];
+          const feedback = group.parentElement?.querySelector('.quiz-feedback');
+          if (!(feedback instanceof HTMLElement) || !correctButton) return;
+
+          buttons.forEach((option, index) => {
+            option.disabled = true;
+            if (index === correctIndex) option.classList.add('is-correct');
+          });
+          const isRight = selectedIndex === correctIndex;
+          button.classList.add(isRight ? 'is-correct' : 'is-incorrect');
+          feedback.textContent = isRight
+            ? '✓ Tepat. ' + (group.dataset.explanation || '')
+            : '✕ Belum tepat. Jawaban yang benar: ' +
+              (correctButton.textContent || '') +
+              '. ' +
+              (group.dataset.explanation || '');
+          feedback.classList.add(isRight ? 'is-correct' : 'is-incorrect');
+          feedback.hidden = false;
+        });
       });
     });
 

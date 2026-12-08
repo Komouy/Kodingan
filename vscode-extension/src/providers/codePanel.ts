@@ -9,7 +9,8 @@ export function renderCodePanel(code: string, language = ""): string {
       <span class="code-language">${escapeHtml(label)}</span>
       <div class="code-actions">
         <button class="code-action" data-code-action="copyCode" data-code="${escapeHtml(code)}" aria-label="Salin kode" title="Salin kode">
-          <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="5" y="2" width="9" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5H2.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          <svg class="icon-default" aria-hidden="true" viewBox="0 0 16 16"><rect x="5" y="2" width="9" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5H2.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          <svg class="icon-copied" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <button class="code-action" data-code-action="askAboutCode" data-code="${escapeHtml(code)}" data-language="${escapeHtml(rawLanguage)}" aria-label="Tanya tentang kode ini" title="Tanya tentang kode ini">
           <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.5 3V11H3.5A1.5 1.5 0 0 1 2 9.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5 5.5h6M5 8h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
@@ -63,16 +64,30 @@ export const codePanelStyles = `
     border: 1px solid var(--cm-line);
     border-radius: 3px;
     cursor: pointer;
+    transition: transform 100ms ease, color 120ms ease, border-color 120ms ease, background 120ms ease;
   }
   .code-action svg {
     width: 16px;
     height: 16px;
     flex: 0 0 auto;
   }
+  .code-action .icon-copied { display: none; }
+  .code-action.is-copied .icon-default { display: none; }
+  .code-action.is-copied .icon-copied { display: inline-flex; }
+  .code-action.is-copied {
+    color: var(--cm-lime);
+    border-color: var(--cm-lime);
+  }
   .code-action:hover {
     color: var(--cm-button-fg);
     background: var(--cm-button-bg);
     border-color: var(--cm-button-bg);
+  }
+  .code-action:active {
+    transform: scale(0.95);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .code-action { transition: none; }
   }
   .code-panel pre {
     max-height: 480px;
@@ -105,6 +120,11 @@ export const codePanelScript = `
       code: button.dataset.code,
       language: button.dataset.language || ""
     });
+
+    if (button.dataset.codeAction === "copyCode") {
+      button.classList.add("is-copied");
+      setTimeout(() => button.classList.remove("is-copied"), 1800);
+    }
   });
 `;
 
@@ -124,7 +144,7 @@ export function registerCodePanelActions(
 
     if (message.type === "copyCode") {
       await vscode.env.clipboard.writeText(message.code);
-      void vscode.window.showInformationMessage("Kode berhasil disalin.");
+      vscode.window.setStatusBarMessage("Kodingin: Kode disalin ke clipboard.", 3000);
       return;
     }
 
