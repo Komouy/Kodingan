@@ -1,0 +1,126 @@
+{
+  "name": "kodingin",
+  "displayName": "Kodingin",
+  "publisher": "Kodingin-Mentor",
+  "icon": "resources/codementor-icon.png",
+  "description": "Asisten belajar programming berbasis AI yang membantumu memahami konsep, logika, dan struktur kode melalui pembelajaran interaktif.",
+  "version": "0.4.28",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Education", "Other"],
+  "activationEvents": [
+    "onView:codementor.home",
+    "onView:codementor.mentorChat"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codementor",
+          "title": "Kodingin",
+          "icon": "resources/codementor-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "codementor": [
+        {
+          "type": "webview",
+          "id": "codementor.home",
+          "name": "Beranda"
+        },
+        {
+          "type": "webview",
+          "id": "codementor.mentorChat",
+          "name": "Tanya Mentor",
+          "visibility": "visible"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "codementor.explainSelectedCode",
+        "title": "Kodingin: Jelaskan Kode yang Dipilih"
+      },
+      {
+        "command": "codementor.analyzeMyLogic",
+        "title": "Kodingin: Analisis Logika"
+      },
+      {
+        "command": "codementor.createPracticeExercise",
+        "title": "Kodingin: Buat Latihan"
+      },
+      {
+        "command": "codementor.askMentor",
+        "title": "Kodingin: Tanya Mentor"
+      },
+      {
+        "command": "codementor.askAboutSelection",
+        "title": "Kodingin: Tanya tentang Kode yang Dipilih",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "codementor.setGeminiApiKey",
+        "title": "Kodingin: Atur API key Gemini"
+      },
+      {
+        "command": "codementor.removeGeminiApiKey",
+        "title": "Kodingin: Hapus API key Gemini"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "editorHasSelection",
+          "command": "codementor.askAboutSelection",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "when": "editorHasSelection",
+          "command": "codementor.explainSelectedCode",
+          "group": "codementor@1"
+        },
+        {
+          "when": "editorHasSelection",
+          "command": "codementor.analyzeMyLogic",
+          "group": "codementor@2"
+        },
+        {
+          "when": "editorHasSelection",
+          "command": "codementor.createPracticeExercise",
+          "group": "codementor@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Kodingin",
+      "properties": {
+        "codementor.backendUrl": {
+          "type": "string",
+          "default": "",
+          "description": "URL server backend Kodingin untuk mode bawaan (fallback saat API key Gemini pribadi belum diatur). Kosongkan jika hanya menggunakan API key pribadi."
+        },
+        "codementor.backendAccessToken": {
+          "type": "string",
+          "default": "",
+          "description": "Token akses opsional jika server backend Kodingin mewajibkan autentikasi tambahan."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test test/mentorView.test.cjs test/geminiHybrid.test.cjs",
+    "watch": "tsc -watch -p ./",
+    "package": "npx @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

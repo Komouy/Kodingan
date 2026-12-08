@@ -1,0 +1,11 @@
+# backend
+backend/.venv/
+backend/.env
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.db
+
+# vscode-extension
+vscode-extension/node_modules/
+vscode-extension/out/
+*.vsix
