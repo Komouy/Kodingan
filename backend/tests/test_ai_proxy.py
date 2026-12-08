@@ -140,7 +140,13 @@ def test_proxy_enforces_rate_limit_and_input_bounds(proxy_client, monkeypatch):
     )
     assert oversized.status_code == 422
 
-    # The 422 happened after rate limiter check, so 1 slot remains before 429.
+    # The 422 input check ran before rate limiting, so both 2 quota slots remain.
+    ok_first = proxy_client.post(
+        "/api/v1/ai/generate",
+        json={"system_prompt": "abc", "user_content": "def"},
+    )
+    assert ok_first.status_code == 200
+
     ok_second = proxy_client.post(
         "/api/v1/ai/generate",
         json={"system_prompt": "abc", "user_content": "def"},

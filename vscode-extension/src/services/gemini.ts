@@ -2,6 +2,7 @@ import {
   type BackendProxyConfig,
   getBackendProxyConfig,
   getOptionalGeminiApiKey,
+  MissingGeminiKeyError,
 } from "./apiKey";
 
 const model = "gemini-3.5-flash-lite";
@@ -41,7 +42,7 @@ async function resolveAiTarget(): Promise<AiTarget> {
   if (proxy) {
     return { kind: "proxy", proxy };
   }
-  throw new Error(
+  throw new MissingGeminiKeyError(
     "API key Gemini belum diatur dan server Kodingin belum dikonfigurasi. Klik “Atur API key Gemini” di panel Kodingin atau isi pengaturan codementor.backendUrl."
   );
 }
@@ -124,20 +125,7 @@ async function generate(
   }
 
   if (!response.ok) {
-    const apiMessage = result.error?.message;
-    if (response.status === 400 || response.status === 403) {
-      throw new Error(
-        "Gemini menolak API key atau permintaan. Periksa key dan akses Gemini API."
-      );
-    }
-    if (response.status === 429) {
-      throw new Error("Kuota atau batas permintaan Gemini tercapai. Coba lagi nanti.");
-    }
-    throw new Error(
-      apiMessage
-        ? `Gemini gagal memproses permintaan: ${apiMessage}`
-        : `Gemini gagal memproses permintaan (HTTP ${response.status}).`
-    );
+    throw geminiRequestError(response.status, result.error?.message);
   }
 
   const text = result.candidates
@@ -542,6 +530,6 @@ export async function validateGeminiApiKey(apiKey: string): Promise<void> {
     "Balas hanya dengan kata OK.",
     "OK",
     false,
-    8
+    16
   );
 }

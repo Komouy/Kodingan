@@ -1,10 +1,13 @@
 import * as vscode from "vscode";
 import { randomBytes } from "crypto";
+import { handleMissingGeminiKeyError } from "../commands/apiKey";
 import {
   api,
   LearningNoteDraft,
+  maxMessageChars,
   MentorTurn,
 } from "../services/api";
+import { ensureAiConfigured } from "../services/apiKey";
 import {
   codePanelScript,
   codePanelStyles,
@@ -24,6 +27,7 @@ interface ChatTurn {
   codeLanguage?: string;
   attachments?: string[];
   streamed?: boolean;
+  quiz?: ComprehensionQuiz;
 }
 
 interface ChatSession {
@@ -63,6 +67,7 @@ interface ChatAttachment {
   name: string;
   content: string;
   size: number;
+  uri?: string;
 }
 
 const chatStorageKey = "codementor.chatHistory";
@@ -834,6 +839,12 @@ export class MentorViewProvider {
     initialQuestion = ""
   ): Promise<void> {
     if (!code.trim()) return;
+    try {
+      await ensureAiConfigured();
+    } catch (error) {
+      if (await handleMissingGeminiKeyError(error)) return;
+      throw error;
+    }
     await this.show();
 
     const question = await vscode.window.showInputBox({
@@ -913,6 +924,7 @@ export class MentorViewProvider {
         assistantTurn.content = errorMessage;
         assistantTurn.streamed = false;
       }
+      void handleMissingGeminiKeyError(error);
     } finally {
       this.loading = false;
       session.turns = session.turns.slice(-maxStoredTurns);
@@ -980,6 +992,54 @@ export class MentorViewProvider {
       message.attachments.every((id) => typeof id === "string")
     ) {
       await this.submitMessage(message.text, message.attachments);
+      return;
+    }
+
+    if (
+      message.type === "createQuiz" &&
+      "question" in message &&
+      typeof message.question === "string" &&
+      "explanation" in message &&
+      typeof message.explanation === "string"
+    ) {
+      await this.createComprehensionQuiz(message.question, message.explanation, webview);
+      return;
+    }
+  }
+
+  private async createComprehensionQuiz(
+    question: string,
+    explanation: string,
+    webview: vscode.Webview
+  ): Promise<void> {
+    if (this.loading) return;
+    
+    const session = this.getActiveSession();
+    const lastTurn = session.turns[session.turns.length - 1];
+    if (!lastTurn || lastTurn.role !== "assistant" || lastTurn.quiz) return;
+
+    this.loading = true;
+    this.update();
+
+    try {
+      const quiz = await api.createComprehensionQuiz(question, explanation);
+      lastTurn.quiz = quiz;
+      session.updatedAt = new Date().toISOString();
+      await this.persistSessions();
+      
+      // Notify webview that quiz was created
+      webview.postMessage({ type: "quizCreated", quiz });
+    } catch (error) {
+      const detail =
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan yang tidak diketahui.";
+      void vscode.window.showErrorMessage(
+        `Gagal membuat Quiz Pemahaman: ${detail}`
+      );
+    } finally {
+      this.loading = false;
+      this.update();
     }
   }
 
@@ -1008,9 +1068,23 @@ export class MentorViewProvider {
       return;
     }
 
+    const existingUris = new Set(
+      [...this.attachments.values()]
+        .map((attachment) => attachment.uri)
+        .filter((uri): uri is string => Boolean(uri))
+    );
     const newAttachments: ChatAttachment[] = [];
+    const seenBatchUris = new Set<string>();
+    let duplicateSkipped = 0;
     try {
       for (const uri of selected) {
+        const uriKey = uri.toString();
+        if (existingUris.has(uriKey) || seenBatchUris.has(uriKey)) {
+          duplicateSkipped += 1;
+          continue;
+        }
+        seenBatchUris.add(uriKey);
+
         const stat = await vscode.workspace.fs.stat(uri);
         if (stat.size > maxAttachmentBytes) {
           throw new Error(
@@ -1044,6 +1118,7 @@ export class MentorViewProvider {
           name: uri.path.split("/").pop() ?? "file",
           content,
           size: bytes.byteLength,
+          uri: uriKey,
         });
       }
     } catch (error) {
@@ -1061,6 +1136,11 @@ export class MentorViewProvider {
       this.attachments.set(attachment.id, attachment);
     }
     this.syncAttachments();
+    if (duplicateSkipped > 0) {
+      void vscode.window.showInformationMessage(
+        `${duplicateSkipped} file dilewati karena sudah terlampir.`
+      );
+    }
   }
 
   private async submitMessage(text: string, ids: string[]): Promise<void> {
@@ -1085,6 +1165,15 @@ export class MentorViewProvider {
     }
 
     if (!text.trim() && files.length === 0) return;
+
+    try {
+      await ensureAiConfigured();
+    } catch (error) {
+      if (await handleMissingGeminiKeyError(error)) {
+        return;
+      }
+      throw error;
+    }
 
     this.pendingSend = true;
     this.notifyWebview({ type: "sendState", pending: true });
@@ -1182,11 +1271,26 @@ export class MentorViewProvider {
                 turn.role === "assistant" &&
                 !turn.streamed
             );
-        return `<div class="msg ${turn.role}">
+        
+        // Add quiz button for assistant messages that don't have a quiz yet and aren't errors
+        const isLastAssistant = index === this.turns.length - 1 && turn.role === "assistant" && !turn.streamed;
+        const isError = turn.content.startsWith("Gagal menghubungi mentor:");
+        const quizButton = (isLastAssistant && !isError && !turn.quiz)
+          ? `<button class="quiz-trigger" data-action="createQuiz" type="button">Buat Quiz Pemahaman</button>`
+          : "";
+        
+        // Render quiz if present
+        const quizHtml = turn.quiz
+          ? `<div class="quiz-card">${renderComprehensionQuiz(turn.quiz)}</div>`
+          : "";
+        
+        return `<div class="msg ${turn.role}"${isLastAssistant ? ' id="latest-assistant"' : ""}>
           <b>${turn.role === "user" ? "Kamu" : "Mentor"}</b>
           <div class="message-content${isStreaming ? " streaming-content" : ""}"${isStreaming ? ' data-streaming-reply="true"' : ""}>${contentHtml}</div>
           ${attachedFiles}
           ${codeContext}
+          ${quizButton}
+          ${quizHtml}
         </div>`;
       })
       .join("");
@@ -1210,6 +1314,11 @@ export class MentorViewProvider {
             <div class="eyebrow">Ruang diskusi</div>
             <h1>Apa yang sedang kamu pelajari?</h1>
             <p>Tanyakan tentang konsep, error, atau keputusan desain. Mentor akan membantu mengurai masalahnya.</p>
+            <div class="quick-prompts" role="group" aria-label="Pertanyaan cepat">
+              <button class="quick-prompt" type="button" data-prompt="Jelaskan konsep closure di JavaScript">Closure di JavaScript</button>
+              <button class="quick-prompt" type="button" data-prompt="Bagaimana cara menangani error async/await?">Error handling async/await</button>
+              <button class="quick-prompt" type="button" data-prompt="Apa perbedaan interface dan type di TypeScript?">Interface vs Type TypeScript</button>
+            </div>
           </div>`
         : "";
     const loadingHtml = this.loading
@@ -1233,6 +1342,8 @@ export class MentorViewProvider {
       --cm-text: var(--vscode-foreground);
       --cm-muted: var(--vscode-descriptionForeground);
       --cm-line: var(--vscode-widget-border, var(--vscode-panel-border));
+      --cm-correct: var(--vscode-testing-iconPassed, #84cc16);
+      --cm-incorrect: var(--vscode-errorForeground, #f87171);
     }
     body {
       font-family: var(--vscode-font-family);
@@ -1245,12 +1356,26 @@ export class MentorViewProvider {
       padding: 0.75rem;
       box-sizing: border-box;
     }
-    #messages { flex: 1; overflow-y: auto; margin: 0 auto 0.75rem; width: 100%; max-width: 760px; }
+    #messages { flex: 1; overflow-y: auto; margin: 0 auto 0.75rem; width: 100%; max-width: 760px; position: relative; }
     .empty-state { margin: 8vh auto 0; max-width: 520px; padding: 20px 10px; }
     .eyebrow { color: var(--cm-lime); font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
     .empty-state h1 { margin: 10px 0 8px; font: 500 27px/1.2 Georgia, "Times New Roman", serif; letter-spacing: -0.03em; }
     .empty-state p { max-width: 440px; color: var(--cm-muted); line-height: 1.55; }
-    .msg { margin: 0 0 0.8rem; padding: 11px 13px; border: 1px solid var(--cm-line); border-left: 3px solid var(--cm-lime-strong); border-radius: 3px; }
+    .quick-prompts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .quick-prompt {
+      padding: 8px 12px;
+      color: var(--cm-text);
+      background: var(--vscode-input-background);
+      border: 1px solid var(--cm-line);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .quick-prompt:hover { border-color: var(--cm-lime); background: color-mix(in srgb, var(--cm-lime) 8%, var(--vscode-input-background)); }
+    .quick-prompt:focus-visible { outline: 1px solid var(--cm-lime); outline-offset: 2px; }
+    .msg { margin: 0 0 0.8rem; padding: 11px 13px; border: 1px solid var(--cm-line); border-left: 3px solid var(--cm-lime-strong); border-radius: 6px; }
     .msg.user { border-left-color: var(--cm-lime); }
     .msg b { display: block; margin-bottom: 4px; font-size: 11px; }
     .msg.user b { color: var(--cm-lime); }
@@ -1466,6 +1591,17 @@ export class MentorViewProvider {
       white-space: nowrap;
       user-select: none;
     }
+    .char-counter {
+      color: var(--cm-muted);
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .char-counter.is-limit {
+      color: var(--vscode-errorForeground, #f87171);
+      font-weight: 600;
+    }
+    .char-counter[hidden] { display: none; }
     .send-button {
       display: inline-flex;
       align-items: center;
@@ -1547,7 +1683,95 @@ export class MentorViewProvider {
       .send-button { padding: 0 9px; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .composer-box, .file-chip, .attachment-add, .send-button, .remove-attachment { transition: none; }
+      .composer-box, .file-chip, .attachment-add, .send-button, .remove-attachment, .quick-prompt { transition: none; }
+    }
+    .quiz-trigger {
+      margin-top: 12px;
+      padding: 8px 14px;
+      color: var(--cm-button-fg);
+      background: var(--cm-button-bg);
+      border: 1px solid transparent;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: filter 120ms ease, transform 100ms ease;
+    }
+    .quiz-trigger:hover { filter: brightness(1.08); }
+    .quiz-trigger:active { transform: scale(0.97); }
+    .quiz-trigger:focus-visible { outline: 1px solid var(--cm-lime); outline-offset: 2px; }
+    .quiz-card {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px solid var(--cm-line);
+      border-left: 3px solid var(--cm-lime);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--vscode-sideBar-background) 60%, transparent);
+    }
+    .quiz-card .comprehension-quiz { border-left: none; margin: 0; padding: 0; background: transparent; }
+    .quiz-card .quiz-question { font-size: 13px; margin-bottom: 10px; }
+    .quiz-card .quiz-option {
+      font-size: 13px;
+      padding: 10px 12px;
+      border-radius: 4px;
+      margin: 6px 0;
+    }
+    .quiz-card .quiz-option.is-correct {
+      border-color: var(--cm-correct);
+      background: color-mix(in srgb, var(--cm-correct) 12%, var(--vscode-input-background));
+    }
+    .quiz-card .quiz-option.is-incorrect {
+      border-color: var(--cm-incorrect);
+      background: color-mix(in srgb, var(--cm-incorrect) 12%, var(--vscode-input-background));
+    }
+    .quiz-card .quiz-feedback {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .quiz-card .quiz-feedback.is-correct {
+      color: var(--cm-correct);
+      background: color-mix(in srgb, var(--cm-correct) 10%, transparent);
+    }
+    .quiz-card .quiz-feedback.is-incorrect {
+      color: var(--cm-incorrect);
+      background: color-mix(in srgb, var(--cm-incorrect) 10%, transparent);
+    }
+    .scroll-to-bottom {
+      position: fixed;
+      bottom: 90px;
+      right: 20px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--cm-button-bg);
+      color: var(--cm-button-fg);
+      border: 1px solid transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(10px);
+      transition: opacity 200ms ease, visibility 200ms ease, transform 200ms ease, filter 120ms ease;
+      z-index: 10;
+    }
+    .scroll-to-bottom.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+    .scroll-to-bottom:hover { filter: brightness(1.08); }
+    .scroll-to-bottom:active { transform: scale(0.95); }
+    .scroll-to-bottom:focus-visible { outline: 1px solid var(--cm-lime); outline-offset: 2px; }
+    .scroll-to-bottom svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.5; fill: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .scroll-to-bottom { transition: none; }
     }
   </style>
 </head>
@@ -1567,7 +1791,7 @@ export class MentorViewProvider {
   <div id="composer">
     <div id="composerBox" class="composer-box${this.loading || this.pendingSend ? " is-disabled" : ""}">
       <div id="attachmentList" aria-live="polite">${pendingAttachmentsHtml}</div>
-      <textarea id="input" rows="1" aria-label="Pesan untuk mentor" placeholder="Tanyakan ke Mentor..." ${this.loading || this.pendingSend ? "disabled" : ""}></textarea>
+      <textarea id="input" rows="1" maxlength="${maxMessageChars}" aria-label="Pesan untuk mentor" placeholder="Tanyakan ke Mentor..." ${this.loading || this.pendingSend ? "disabled" : ""}></textarea>
       <div id="composerFooter">
         <div class="composer-left">
           <button id="addAttachment" class="attachment-add" type="button" aria-label="Lampirkan file" title="${this.attachments.size >= maxAttachments ? "Maksimal 3 file sudah terlampir" : "Lampirkan file (maks. 3 file teks)"}" ${this.loading || this.pendingSend || this.attachments.size >= maxAttachments ? "disabled" : ""}>
@@ -1577,6 +1801,7 @@ export class MentorViewProvider {
           </button>
         </div>
         <div class="composer-right">
+          <span id="charCounter" class="char-counter" hidden>0/${maxMessageChars}</span>
           <span class="composer-hint" aria-hidden="true">Enter kirim · Shift+Enter baris baru</span>
           <button id="sendBtn" class="send-button" type="button" aria-label="Kirim pesan" ${this.loading || this.pendingSend || this.attachments.size === 0 ? "disabled" : ""}>
             <span class="send-label">Kirim</span>
@@ -1591,8 +1816,10 @@ export class MentorViewProvider {
     const vscode = acquireVsCodeApi();
     ${codePanelScript}
     const maxAttachments = ${maxAttachments};
+    const maxMessageChars = ${maxMessageChars};
     const composerBox = document.getElementById('composerBox');
     const input = document.getElementById('input');
+    const charCounter = document.getElementById('charCounter');
     const sendBtn = document.getElementById('sendBtn');
     const addAttachment = document.getElementById('addAttachment');
     const attachmentCount = document.getElementById('attachmentCount');
@@ -1602,8 +1829,18 @@ export class MentorViewProvider {
     const attachmentList = document.getElementById('attachmentList');
     const messages = document.getElementById('messages');
     let isComposerLocked = ${this.loading || this.pendingSend ? "true" : "false"};
-    messages.scrollTop = messages.scrollHeight;
     ${sentenceRevealScript}
+
+    // Scroll-to-bottom button
+    const scrollToBottomBtn = document.createElement('button');
+    scrollToBottomBtn.className = 'scroll-to-bottom';
+    scrollToBottomBtn.setAttribute('aria-label', 'Gulir ke bawah');
+    scrollToBottomBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>';
+    document.body.appendChild(scrollToBottomBtn);
+
+    let lastScrollTop = messages.scrollTop;
+    let isUserScrolling = false;
+    let scrollTimeout: number;
 
     function autoResizeInput() {
       input.style.height = 'auto';
@@ -1614,6 +1851,7 @@ export class MentorViewProvider {
 
     function updateComposerState() {
       const attachmentTotal = attachmentList.querySelectorAll('.attachment-chip').length;
+      const len = input.value.length;
       const hasContent = input.value.trim().length > 0 || attachmentTotal > 0;
       input.disabled = isComposerLocked;
       composerBox.classList.toggle('is-disabled', isComposerLocked);
@@ -1624,6 +1862,9 @@ export class MentorViewProvider {
         : 'Lampirkan file (maks. ' + maxAttachments + ' file teks)';
       attachmentCount.textContent = attachmentTotal + '/' + maxAttachments;
       attachmentCount.hidden = attachmentTotal === 0;
+      charCounter.textContent = len + '/' + maxMessageChars;
+      charCounter.hidden = len < maxMessageChars - 800;
+      charCounter.classList.toggle('is-limit', len >= maxMessageChars);
       newChat.disabled = isComposerLocked;
       chatHistory.disabled = isComposerLocked;
     }
@@ -1646,6 +1887,23 @@ export class MentorViewProvider {
         svg.append(path);
       });
       return svg;
+    }
+
+    function scrollToLatestAssistant() {
+      const latestAssistant = document.getElementById('latest-assistant');
+      if (latestAssistant) {
+        const targetY = Math.max(0, latestAssistant.offsetTop - 12);
+        messages.scrollTop = targetY;
+      }
+    }
+
+    function scrollToBottom() {
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function updateScrollToBottomVisibility() {
+      const threshold = messages.scrollHeight - messages.clientHeight - 50;
+      scrollToBottomBtn.classList.toggle('visible', messages.scrollTop < threshold);
     }
 
     function send() {
@@ -1672,6 +1930,13 @@ export class MentorViewProvider {
 
     autoResizeInput();
     updateComposerState();
+
+    // Initial scroll position - if loading, scroll to bottom to show thinking indicator
+    if (${this.loading ? "true" : "false"}) {
+      messages.scrollTop = messages.scrollHeight;
+    } else {
+      scrollToLatestAssistant();
+    }
 
     input.addEventListener('input', () => {
       autoResizeInput();
@@ -1700,6 +1965,60 @@ export class MentorViewProvider {
         id: button.getAttribute('data-remove-attachment')
       });
     });
+
+    // Quick prompt buttons
+    document.querySelectorAll('.quick-prompt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const prompt = btn.getAttribute('data-prompt');
+        if (prompt) {
+          input.value = prompt;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        }
+      });
+    });
+
+    // Quiz trigger buttons
+    document.querySelectorAll('.quiz-trigger').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const assistantMsg = btn.closest('.msg.assistant');
+        if (!assistantMsg) return;
+        const content = assistantMsg.querySelector('.message-content');
+        if (!content) return;
+        const explanation = content.textContent || content.innerText || '';
+        const userMsg = assistantMsg.previousElementSibling;
+        const question = userMsg && userMsg.classList.contains('msg.user') 
+          ? userMsg.querySelector('.message-content')?.textContent || '' 
+          : '';
+        btn.disabled = true;
+        btn.textContent = 'Membuat kuis...';
+        vscode.postMessage({ type: 'createQuiz', question, explanation });
+      });
+    });
+
+    // Scroll-to-bottom button
+    scrollToBottomBtn.addEventListener('click', scrollToBottom);
+
+    // Scroll handling for scroll-to-bottom visibility
+    messages.addEventListener('scroll', () => {
+      if (isUserScrolling) {
+        clearTimeout(scrollTimeout);
+        scrollTimeout = window.setTimeout(() => {
+          isUserScrolling = false;
+        }, 150);
+      }
+      updateScrollToBottomVisibility();
+    }, { passive: true });
+
+    // Detect user scrolling vs programmatic
+    let scrollStartY = 0;
+    messages.addEventListener('wheel', (e) => {
+      if (e.deltaY !== 0) {
+        isUserScrolling = true;
+        scrollStartY = messages.scrollTop;
+      }
+    }, { passive: true });
+
     window.addEventListener('message', (event) => {
       const message = event.data;
       if (!message || typeof message !== 'object') return;
@@ -1753,22 +2072,52 @@ export class MentorViewProvider {
           bubble.append(label, reply);
           const loading = messages.querySelector('.loading');
           messages.insertBefore(bubble, loading);
+          
+          // Scroll to top of new assistant bubble on first chunk
+          const targetY = Math.max(0, bubble.offsetTop - 12);
+          messages.scrollTop = targetY;
         }
         reply.append(document.createTextNode(message.text));
-        messages.scrollTop = messages.scrollHeight;
+        // Don't auto-scroll during streaming - let user read from top
       } else if (message.type === 'pasteText' && typeof message.text === 'string') {
         insertText(message.text);
+      } else if (message.type === 'quizCreated' && message.quiz) {
+        // Re-render will happen via extension host update()
+        // But we can also update the DOM directly for immediate feedback
+        const btn = document.querySelector('.quiz-trigger');
+        if (btn) {
+          btn.remove();
+        }
       }
     });
+
     input.addEventListener('keydown', (e) => {
+      // IME guard - don't intercept during composition
+      if (e.isComposing) return;
+      
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
         pasteFromClipboard();
         return;
       }
+      // Ctrl/Cmd+Enter to send
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        send();
+        return;
+      }
+      // Enter to send (without shift)
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         send();
+      }
+      // Escape to clear input or close
+      if (e.key === 'Escape') {
+        if (input.value.trim()) {
+          input.value = '';
+          autoResizeInput();
+          updateComposerState();
+        }
       }
     });
     input.addEventListener('paste', (e) => {
@@ -1798,7 +2147,8 @@ function isChatTurn(value: unknown): value is ChatTurn {
     (!("streamed" in value) || typeof value.streamed === "boolean") &&
     (!("attachments" in value) ||
       (Array.isArray(value.attachments) &&
-        value.attachments.every((name) => typeof name === "string")))
+        value.attachments.every((name) => typeof name === "string"))) &&
+    (!("quiz" in value) || value.quiz === undefined || isComprehensionQuiz(value.quiz))
   );
 }
 

@@ -4,7 +4,11 @@
   "publisher": "Kodingin-Mentor",
   "icon": "resources/codementor-icon.png",
   "description": "Asisten belajar programming berbasis AI yang membantumu memahami konsep, logika, dan struktur kode melalui pembelajaran interaktif.",
-  "version": "0.4.28",
+  "version": "0.4.29",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Komouy/Kodingan"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -66,6 +70,14 @@
         "title": "Kodingin: Atur API key Gemini"
       },
       {
+        "command": "codementor.setupGeminiApiKeyWithRedirect",
+        "title": "Kodingin: Buka Google AI Studio & Atur API Key"
+      },
+      {
+        "command": "codementor.openGeminiApiKeyGuide",
+        "title": "Kodingin: Panduan Ambil API Key Gemini"
+      },
+      {
         "command": "codementor.removeGeminiApiKey",
         "title": "Kodingin: Hapus API key Gemini"
       }
@@ -114,7 +126,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node --test test/mentorView.test.cjs test/geminiHybrid.test.cjs",
+    "test": "npm run compile && node --test test/mentorView.test.cjs test/geminiHybrid.test.cjs test/apiKeyOnboarding.test.cjs",
     "watch": "tsc -watch -p ./",
     "package": "npx @vscode/vsce package"
   },

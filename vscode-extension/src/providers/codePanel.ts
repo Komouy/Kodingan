@@ -1,7 +1,9 @@
 import * as vscode from "vscode";
+import { maxCodeChars } from "../services/api";
 
 export function renderCodePanel(code: string, language = ""): string {
-  const label = language.trim() || "Kode";
+  const rawLanguage = language.trim();
+  const label = rawLanguage || "Kode";
   return `<section class="code-panel">
     <header class="code-toolbar">
       <span class="code-language">${escapeHtml(label)}</span>
@@ -9,7 +11,7 @@ export function renderCodePanel(code: string, language = ""): string {
         <button class="code-action" data-code-action="copyCode" data-code="${escapeHtml(code)}" aria-label="Salin kode" title="Salin kode">
           <svg aria-hidden="true" viewBox="0 0 16 16"><rect x="5" y="2" width="9" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 5H2.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
         </button>
-        <button class="code-action" data-code-action="askAboutCode" data-code="${escapeHtml(code)}" data-language="${escapeHtml(label)}" aria-label="Tanya tentang kode ini" title="Tanya tentang kode ini">
+        <button class="code-action" data-code-action="askAboutCode" data-code="${escapeHtml(code)}" data-language="${escapeHtml(rawLanguage)}" aria-label="Tanya tentang kode ini" title="Tanya tentang kode ini">
           <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.5 3V11H3.5A1.5 1.5 0 0 1 2 9.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M5 5.5h6M5 8h4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
         </button>
       </div>
@@ -127,7 +129,7 @@ export function registerCodePanelActions(
     }
 
     if (message.type === "askAboutCode") {
-      if (message.code.length > 20_000) {
+      if (message.code.length > maxCodeChars) {
         void vscode.window.showWarningMessage(
           "Potongan kode terlalu panjang untuk dikirim ke Mentor."
         );

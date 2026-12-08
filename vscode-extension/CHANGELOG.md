@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.29
+
+- Menambahkan validasi format API key Gemini secara langsung (cek spasi, panjang minimal, dan awalan `AQ...`) dengan pesan yang jelas.
+- Menambahkan alur redirect otomatis ke Google AI Studio saat fitur dijalankan tanpa API key, serta panel panduan langkah demi langkah (**Kodingin: Panduan Ambil API Key Gemini**).
+- Memperbarui bagian **Koneksi AI** di panel Beranda dengan alur 4 langkah gratis dan tombol aksi langsung.
+
 ## 0.4.28
 
 - Meningkatkan UI composer chat Tanya Mentor: area input teks auto-resize, chip lampiran dengan ikon dan ukuran file, penghitung lampiran (`n/3`), serta tombol kirim dengan state responsif.

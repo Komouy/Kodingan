@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { maxCodeChars } from "./api";
 
 export interface SelectedCode {
   code: string;
@@ -23,9 +24,9 @@ export function getSelectedCode(): SelectedCode | undefined {
     vscode.window.showWarningMessage("Kodingin: pilih potongan kode terlebih dahulu.");
     return undefined;
   }
-  if (code.length > 20_000) {
+  if (code.length > maxCodeChars) {
     vscode.window.showWarningMessage(
-      "Kodingin: batas kode yang dapat dikirim adalah 20.000 karakter."
+      `Kodingin: batas kode yang dapat dikirim adalah ${maxCodeChars.toLocaleString()} karakter.`
     );
     return undefined;
   }

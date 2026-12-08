@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { MentorViewProvider } from "../providers/mentorView";
+import { maxCodeChars } from "../services/api";
 
 let mentorView: MentorViewProvider | undefined;
 
@@ -36,7 +37,7 @@ export async function askMentorAboutCode(
     vscode.window.showWarningMessage("Tidak ada potongan kode untuk ditanyakan.");
     return;
   }
-  if (code.length > 20_000) {
+  if (code.length > maxCodeChars) {
     vscode.window.showWarningMessage(
       "Potongan kode terlalu panjang untuk dikirim ke Mentor."
     );

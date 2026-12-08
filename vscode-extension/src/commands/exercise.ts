@@ -1,6 +1,8 @@
 import * as vscode from "vscode";
 import { api } from "../services/api";
+import { ensureAiConfigured } from "../services/apiKey";
 import { getSelectedCode } from "../services/editor";
+import { handleMissingGeminiKeyError } from "./apiKey";
 import { codeBlock, list, paragraph, section, showResult } from "../providers/resultPanel";
 
 export async function createPracticeExercise(): Promise<void> {
@@ -9,11 +11,13 @@ export async function createPracticeExercise(): Promise<void> {
 
   let exercise;
   try {
+    await ensureAiConfigured();
     exercise = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: "Kodingin: sedang membuat latihan..." },
       () => api.generateExercise(selected.code, selected.language)
     );
   } catch (err) {
+    if (await handleMissingGeminiKeyError(err)) return;
     vscode.window.showErrorMessage(`Kodingin: ${(err as Error).message}`);
     return;
   }
@@ -57,6 +61,7 @@ export async function createPracticeExercise(): Promise<void> {
 
     showResult("Latihan", evalHtml);
   } catch (err) {
+    if (await handleMissingGeminiKeyError(err)) return;
     vscode.window.showErrorMessage(`Kodingin: ${(err as Error).message}`);
   }
 }

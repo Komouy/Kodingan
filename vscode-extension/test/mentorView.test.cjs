@@ -672,3 +672,38 @@ test("renders unified composer with attachment metadata and send controls", asyn
     attachments: [{ id: "sample-1", name: "mentor.ts", size: 2457 }],
   });
 });
+
+test("preserves pending attachments and chat history when AI is not configured", async () => {
+  const storage = createStorage([
+    [
+      sessionsKey,
+      { sessions: [createSession("current", [])], activeSessionId: "current" },
+    ],
+  ]);
+  const provider = await createProvider(storage);
+  const posted = [];
+  provider.view = {
+    webview: {
+      html: "",
+      postMessage: async (message) => {
+        posted.push(message);
+        return true;
+      },
+    },
+  };
+  provider.attachments.set("draft-file", {
+    id: "draft-file",
+    name: "soal.py",
+    content: "print(1)",
+    size: 8,
+  });
+
+  await provider.submitMessage("Tolong jelaskan file ini", ["draft-file"]);
+
+  assert.equal(provider.attachments.has("draft-file"), true);
+  assert.equal(provider.getActiveSession().turns.length, 0);
+  assert.equal(
+    posted.some((message) => message.type === "sendAccepted"),
+    false
+  );
+});

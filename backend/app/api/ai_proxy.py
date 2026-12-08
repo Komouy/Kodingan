@@ -28,6 +28,14 @@ class SlidingWindowRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            stale_keys = [
+                bucket_key
+                for bucket_key, entries in self._buckets.items()
+                if not entries or entries[-1] <= cutoff
+            ]
+            for bucket_key in stale_keys:
+                del self._buckets[bucket_key]
+
             bucket = self._buckets[key]
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
@@ -79,7 +87,7 @@ def _extract_proxy_token(request: Request) -> str:
     return ""
 
 
-def _authorize_and_limit(request: Request) -> JSONResponse | None:
+def _verify_proxy_token(request: Request) -> JSONResponse | None:
     cfg = get_settings()
     if cfg.proxy_access_token:
         provided = _extract_proxy_token(request)
@@ -94,7 +102,11 @@ def _authorize_and_limit(request: Request) -> JSONResponse | None:
                     },
                 },
             )
+    return None
 
+
+def _enforce_rate_limit(request: Request) -> JSONResponse | None:
+    cfg = get_settings()
     client_ip = _extract_client_ip(request)
     allowed, retry_after = rate_limiter.check(
         client_ip,
@@ -133,15 +145,19 @@ def _enforce_input_bounds(system_prompt: str, user_content: str, requested_token
 
 @router.post("/generate")
 def proxy_generate(payload: ProxyGenerateRequest, request: Request):
-    blocked = _authorize_and_limit(request)
-    if blocked is not None:
-        return blocked
+    unauthorized = _verify_proxy_token(request)
+    if unauthorized is not None:
+        return unauthorized
 
     max_tokens = _enforce_input_bounds(
         payload.system_prompt,
         payload.user_content,
         payload.max_output_tokens,
     )
+    limited = _enforce_rate_limit(request)
+    if limited is not None:
+        return limited
+
     if payload.json_mode:
         result = generate_json(
             payload.system_prompt,
@@ -160,15 +176,18 @@ def proxy_generate(payload: ProxyGenerateRequest, request: Request):
 
 @router.post("/stream")
 def proxy_stream(payload: ProxyStreamRequest, request: Request):
-    blocked = _authorize_and_limit(request)
-    if blocked is not None:
-        return blocked
+    unauthorized = _verify_proxy_token(request)
+    if unauthorized is not None:
+        return unauthorized
 
     max_tokens = _enforce_input_bounds(
         payload.system_prompt,
         payload.user_content,
         payload.max_output_tokens,
     )
+    limited = _enforce_rate_limit(request)
+    if limited is not None:
+        return limited
 
     def event_stream() -> Iterator[str]:
         try:

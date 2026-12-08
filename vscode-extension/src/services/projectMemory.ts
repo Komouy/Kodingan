@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { handleMissingGeminiKeyError } from "../commands/apiKey";
+import { ensureAiConfigured } from "./apiKey";
 import { generateText } from "./gemini";
 
 export interface ProjectMemory {
@@ -170,6 +172,15 @@ export async function createProjectMemoryDraft(): Promise<
     return undefined;
   }
 
+  try {
+    await ensureAiConfigured();
+  } catch (error) {
+    if (await handleMissingGeminiKeyError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
+
   const files = await getSelectableFiles();
   if (files.length === 0) {
     void vscode.window.showInformationMessage(
@@ -265,6 +276,9 @@ Keluarkan teks biasa, bukan JSON.`;
       }
     );
   } catch (error) {
+    if (await handleMissingGeminiKeyError(error)) {
+      return undefined;
+    }
     const message =
       error instanceof Error
         ? error.message

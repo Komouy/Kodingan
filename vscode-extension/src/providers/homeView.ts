@@ -3,6 +3,7 @@ import { randomBytes } from "crypto";
 import {
   ConnectionStatus,
   getConnectionStatus,
+  onDidChangeConnectionStatus,
 } from "../services/apiKey";
 import {
   getProjectMemory,
@@ -10,6 +11,7 @@ import {
   ProjectMemoryDraft,
   saveProjectMemory,
 } from "../services/projectMemory";
+import { maxCodeChars } from "../services/api";
 
 const commands = new Set([
   "codementor.explainSelectedCode",
@@ -17,6 +19,8 @@ const commands = new Set([
   "codementor.createPracticeExercise",
   "codementor.askMentor",
   "codementor.setGeminiApiKey",
+  "codementor.setupGeminiApiKeyWithRedirect",
+  "codementor.openGeminiApiKeyGuide",
   "codementor.removeGeminiApiKey",
   "codementor.createProjectMemory",
   "codementor.clearProjectMemory",
@@ -87,6 +91,9 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
     this.editorListeners = [
       vscode.window.onDidChangeActiveTextEditor(refresh),
       vscode.window.onDidChangeTextEditorSelection(refresh),
+      onDidChangeConnectionStatus(() => {
+        this.refresh();
+      }),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("codementor")) {
           this.refresh();
@@ -212,33 +219,48 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
           displayedMemory.summary
         )}</textarea>`
       : "";
+    
+      // Adaptive AI Connection card - show at top when unconfigured
+      const showConnectionAtTop = connection.mode === "unconfigured";
     const connectionControls =
       connection.mode === "byok"
         ? `<p class="memory-status">Aktif · API key Gemini pribadi</p>
            <p class="memory-note">Permintaan dikirim langsung ke Google Gemini menggunakan key milikmu yang tersimpan aman di VS Code SecretStorage.</p>
-           <button class="action" data-command="codementor.setGeminiApiKey">
-             <span class="action-title">Ganti API key Gemini</span>
-             <span class="action-note">Perbarui key pribadi yang tersimpan</span>
+             <button class="card-btn" data-command="codementor.setGeminiApiKey">
+               <span class="card-btn-title">Ganti API key Gemini</span>
+               <span class="card-btn-note">Perbarui key pribadi yang tersimpan</span>
            </button>
-           <button class="text-action" data-command="codementor.removeGeminiApiKey">Hapus API key pribadi</button>`
+             <button class="card-btn card-btn-secondary" data-command="codementor.removeGeminiApiKey">Hapus API key pribadi</button>`
         : connection.mode === "proxy"
           ? `<p class="memory-status">Aktif · Server bawaan Kodingin</p>
              <p class="memory-note">Menggunakan server backend Kodingin dengan kuota bersama. Kamu tetap bisa memasukkan API key Gemini pribadimu kapan saja.</p>
-             <button class="action" data-command="codementor.setGeminiApiKey">
-               <span class="action-title">Gunakan API key Gemini pribadi</span>
-               <span class="action-note">Opsional · memakai kuota Google AI Studio milikmu sendiri</span>
+               <button class="card-btn" data-command="codementor.setGeminiApiKey">
+                 <span class="card-btn-title">Gunakan API key Gemini pribadi</span>
+                 <span class="card-btn-note">Opsional · memakai kuota Google AI Studio milikmu sendiri</span>
              </button>`
-          : `<p class="memory-note">Belum terhubung. Masukkan API key Gemini pribadi atau atur URL server backend di pengaturan <code>codementor.backendUrl</code>.</p>
-             <button class="action" data-command="codementor.setGeminiApiKey">
-               <span class="action-title">Atur API key Gemini</span>
-               <span class="action-note">Key disimpan aman di penyimpanan rahasia VS Code</span>
-             </button>`;
+          : `<p class="memory-status" style="color: var(--cm-muted);">Belum terhubung · Perlu API key</p>
+             <p class="memory-note">Ikuti alur cepat gratis (tanpa kartu kredit):</p>
+             <ol class="memory-files">
+               <li>Buka <strong>Google AI Studio</strong> &amp; login Google</li>
+               <li>Klik <strong>Create API key</strong></li>
+               <li>Salin key (diawali <code>AQ.</code>)</li>
+               <li>Tempel di kotak input VS Code</li>
+             </ol>
+               <button class="card-btn card-btn-primary" data-command="codementor.setupGeminiApiKeyWithRedirect">
+                 <span class="card-btn-title">Buka Google AI Studio &amp; Atur Key</span>
+                 <span class="card-btn-note">Otomatis arahkan ke browser + siapkan input key</span>
+             </button>
+               <button class="card-btn" data-command="codementor.setGeminiApiKey">
+                 <span class="card-btn-title">Sudah punya key? Masukkan</span>
+                 <span class="card-btn-note">Key disimpan aman di VS Code SecretStorage</span>
+             </button>
+               <button class="card-btn card-btn-secondary" data-command="codementor.openGeminiApiKeyGuide">Lihat panduan lengkap</button>`;
     const memoryControls = draft
       ? `<p class="memory-status">Pratinjau — belum disimpan</p>
          <p class="memory-note">Tinjau dan ubah ringkasan sebelum menyimpannya.</p>
          ${memoryEditor}${memoryFiles}
-         <button class="action primary" data-save-memory>Simpan ringkasan</button>
-         <button class="text-action" data-discard-memory>Buang pratinjau</button>`
+           <button class="card-btn card-btn-primary" data-save-memory>Simpan ringkasan</button>
+           <button class="card-btn card-btn-secondary" data-discard-memory>Buang pratinjau</button>`
       : memory
         ? `<p class="memory-status">Tersimpan lokal di workspace ini</p>
            <p class="memory-note">Sumber ringkasan:</p>${memoryFiles}
@@ -246,15 +268,15 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
            <details class="memory-details">
              <summary>Lihat atau edit ringkasan</summary>
              ${memoryEditor}
-             <button class="action" data-save-memory>Simpan perubahan</button>
+               <button class="card-btn" data-save-memory>Simpan perubahan</button>
            </details>
            <p class="memory-note">Terakhir diperbarui: ${escapeHtml(
              new Date(memory.updatedAt).toLocaleString()
            )}</p>
-           <button class="action" data-command="codementor.createProjectMemory">Perbarui dari pilihan file</button>
-           <button class="text-action" data-command="codementor.clearProjectMemory">Hapus ringkasan</button>`
+             <button class="card-btn" data-command="codementor.createProjectMemory">Perbarui dari pilihan file</button>
+             <button class="card-btn card-btn-secondary" data-command="codementor.clearProjectMemory">Hapus ringkasan</button>`
         : `<p class="memory-note">Pilih file tertentu untuk membuat konteks. File sumber hanya dikirim saat membuat atau memperbarui ringkasan.</p>
-           <button class="action" data-command="codementor.createProjectMemory">Pilih file & buat ringkasan</button>`;
+             <button class="card-btn" data-command="codementor.createProjectMemory">Pilih file & buat ringkasan</button>`;
 
     return /* html */ `<!DOCTYPE html>
 <html lang="id">
@@ -324,27 +346,28 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       letter-spacing: 0.12em;
       text-transform: uppercase;
     }
-    .step {
+      .selection-strip {
+        display: flex;
+        align-items: center;
+        gap: 10px;
       margin: 8px 0 12px;
       padding: 10px 11px;
       border: 1px solid var(--cm-line);
       border-left: 3px solid var(--cm-lime-strong);
-      border-radius: 3px;
+        border-radius: 6px;
       background: var(--cm-surface);
     }
-    .step-heading { font-size: 12px; font-weight: 650; }
-    .step-heading span {
-      color: var(--cm-lime);
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 13px;
-      margin-right: 5px;
-    }
-    .step p {
-      margin: 4px 0 0;
-      color: var(--cm-muted);
+      .selection-strip .status {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 2px;
       font-size: 11px;
-      line-height: 1.45;
+        font-weight: 650;
     }
+      .selection-strip .status.waiting { color: var(--cm-muted); background: var(--vscode-input-background); }
+      .selection-strip .status.ready { color: var(--cm-lime); background: var(--vscode-input-background); }
+      .selection-strip .selection-detail { margin-top: 0; color: var(--cm-muted); font-size: 12px; }
     .status {
       display: inline-block;
       margin-top: 9px;
@@ -356,7 +379,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
     .status.waiting { color: var(--cm-muted); background: var(--vscode-input-background); }
     .status.ready { color: var(--cm-lime); background: var(--vscode-input-background); }
     .selection-detail { display: block; margin-top: 6px; color: var(--cm-muted); font-size: 11px; }
-    .action {
+      .card-btn {
       width: 100%;
       display: block;
       margin: 7px 0;
@@ -365,50 +388,78 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       color: var(--cm-text);
       background: var(--cm-surface);
       border: 1px solid var(--cm-line);
-      border-left: 3px solid var(--cm-lime-strong);
-      border-radius: 3px;
+        border-radius: 6px;
       cursor: pointer;
       font: inherit;
-      transition: border-color 120ms ease, transform 120ms ease;
+        transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
     }
-    .action:hover {
+      .card-btn:hover {
       border-color: var(--cm-lime);
+        background: color-mix(in srgb, var(--cm-lime) 8%, var(--cm-surface));
       transform: translateX(2px);
     }
-    .action.primary { border-left-color: var(--cm-lime); }
-    .action.primary:hover { border-color: var(--cm-lime); }
-    .action:disabled {
+      .card-btn:focus-visible {
+        outline: 1px solid var(--cm-lime);
+        outline-offset: 2px;
+      }
+      .card-btn:active:not(:disabled) {
+        transform: scale(0.98);
+      }
+      .card-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
       transform: none;
     }
-    .action-title { display: block; font-size: 12px; font-weight: 650; }
-    .action-note {
+      .card-btn-primary {
+        border-color: var(--cm-lime);
+        background: var(--cm-button-bg);
+        color: var(--cm-button-fg);
+      }
+      .card-btn-primary:hover {
+        filter: brightness(1.06);
+        border-color: var(--cm-lime);
+        background: var(--cm-button-bg);
+        color: var(--cm-button-fg);
+      }
+      .card-btn-secondary {
+        background: transparent;
+        border-color: transparent;
+        color: var(--cm-lime);
+        padding: 5px 2px;
+      }
+      .card-btn-secondary:hover {
+        background: color-mix(in srgb, var(--cm-lime) 10%, transparent);
+        border-color: transparent;
+      }
+      .card-btn-title { display: block; font-size: 12px; font-weight: 650; }
+      .card-btn-note {
       display: block;
       margin-top: 2px;
       color: var(--cm-muted);
       font-size: 11px;
     }
+      .card-btn-primary .card-btn-note { color: var(--cm-button-fg); opacity: 0.8; }
+      .card-btn-secondary .card-btn-title { color: var(--cm-lime); }
     .footnote {
       margin: 13px 2px 0;
       padding-top: 11px;
       border-top: 1px solid var(--cm-line);
       color: var(--cm-muted);
-      font-size: 11px;
-      line-height: 1.45;
+        font-size: 12px;
+        line-height: 1.55;
     }
     .memory-card {
       margin: 8px 0 12px;
       padding: 10px 11px;
       border: 1px solid var(--cm-line);
       border-left: 3px solid var(--cm-lime-strong);
-      border-radius: 3px;
+        border-radius: 6px;
       background: var(--cm-surface);
     }
-    .memory-status { margin: 5px 0; color: var(--cm-lime); font-size: 11px; font-weight: 650; }
-    .memory-note { margin: 5px 0; color: var(--cm-muted); font-size: 11px; line-height: 1.45; }
-    .memory-files { margin: 5px 0 8px; padding-left: 18px; color: var(--cm-muted); font-size: 11px; overflow-wrap: anywhere; }
-    .memory-details { margin: 9px 0; color: var(--cm-text); font-size: 11px; }
+      .memory-status { margin: 5px 0; color: var(--cm-lime); font-size: 12px; font-weight: 650; }
+      .memory-note { margin: 5px 0; color: var(--cm-muted); font-size: 12px; line-height: 1.55; }
+      .memory-files { margin: 5px 0 8px; padding-left: 18px; color: var(--cm-muted); font-size: 12px; overflow-wrap: anywhere; }
+      .memory-details { margin: 9px 0; color: var(--cm-text); font-size: 12px; }
     .memory-details summary { cursor: pointer; }
     #projectSummary {
       width: 100%;
@@ -421,7 +472,7 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       color: var(--vscode-input-foreground);
       border: 1px solid var(--vscode-input-border, var(--cm-line));
       border-radius: 3px;
-      font: 11px/1.5 var(--vscode-font-family);
+        font: 12px/1.5 var(--vscode-font-family);
     }
     #projectSummary:focus { outline: 1px solid var(--cm-lime); }
     .text-action {
@@ -430,12 +481,15 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
       background: transparent;
       border: 0;
       cursor: pointer;
-      font: 11px var(--vscode-font-family);
+        font: 12px var(--vscode-font-family);
     }
     button:focus-visible {
       outline: 1px solid var(--cm-lime);
       outline-offset: 2px;
     }
+      @media (prefers-reduced-motion: reduce) {
+        .card-btn, .action { transition: none; }
+      }
   </style>
 </head>
 <body>
@@ -449,36 +503,41 @@ export class HomeViewProvider implements vscode.WebviewViewProvider {
 
   <p class="intro">Asisten belajar programming berbasis AI yang membantumu memahami konsep, logika, dan struktur kode melalui pembelajaran interaktif.</p>
 
-  <div class="section-label">Cara menggunakan</div>
-  <div class="step">
-    <div class="step-heading"><span>01</span> Pilih kode</div>
-    <p>Blok fungsi atau beberapa baris di editor.</p>
-    <div class="selection-state">${selectionStatus}</div>
-  </div>
-  <div class="step">
-    <div class="step-heading"><span>02</span> Pilih tujuanmu</div>
-    <p>Pilih bantuan yang sesuai dengan hal yang ingin kamu pahami.</p>
-  </div>
+    ${showConnectionAtTop ? `
+    <div class="section-label">Koneksi AI</div>
+    <div class="memory-card">${connectionControls}</div>
+    ` : ''}
+
+    <div class="section-label">Konteks Kode</div>
+    <div class="selection-strip">${selectionStatus}</div>
 
   <div class="section-label">Apa yang ingin kamu lakukan?</div>
-  <button class="action" data-command="codementor.explainSelectedCode" ${disabled}>
-    <span class="action-title">Memahami kode</span>
-    <span class="action-note">Ringkasan, konsep penting, dan alur kerja</span>
+    <button class="card-btn" data-command="codementor.explainSelectedCode" ${disabled}>
+      <span class="card-btn-title">Memahami kode</span>
+      <span class="card-btn-note">Ringkasan, konsep penting, dan alur kerja</span>
   </button>
-  <button class="action" data-command="codementor.analyzeMyLogic" ${disabled}>
-    <span class="action-title">Memeriksa logika</span>
-    <span class="action-note">Kemungkinan bug, kasus khusus, dan saran</span>
+    <button class="card-btn" data-command="codementor.analyzeMyLogic" ${disabled}>
+      <span class="card-btn-title">Memeriksa logika</span>
+      <span class="card-btn-note">Kemungkinan bug, kasus khusus, dan saran</span>
   </button>
-  <button class="action" data-command="codementor.createPracticeExercise" ${disabled}>
-    <span class="action-title">Berlatih konsep ini</span>
-    <span class="action-note">Latihan berdasarkan kode yang dipilih</span>
+    <button class="card-btn" data-command="codementor.createPracticeExercise" ${disabled}>
+      <span class="card-btn-title">Berlatih konsep ini</span>
+      <span class="card-btn-note">Latihan berdasarkan kode yang dipilih</span>
   </button>
 
   <div class="section-label">Belum punya kode untuk dipilih?</div>
-  <button class="action primary" data-command="codementor.askMentor">
-    <span class="action-title">Tanya Mentor</span>
-    <span class="action-note">Diskusikan konsep, error, atau rancangan</span>
+    <button class="card-btn card-btn-primary" data-command="codementor.askMentor">
+      <span class="card-btn-title">Tanya Mentor</span>
+      <span class="card-btn-note">Diskusikan konsep, error, atau rancangan</span>
   </button>
+
+    ${!showConnectionAtTop ? `
+    <div class="section-label">Koneksi AI</div>
+    <div class="memory-card">${connectionControls}</div>
+    ` : ''}
+
+    <div class="section-label">Konteks Proyek</div>
+    <div class="memory-card">${memoryControls}</div>
 
   <div class="section-label">Konteks proyek</div>
   <div class="memory-card">${memoryControls}</div>

@@ -2,6 +2,28 @@ import * as vscode from "vscode";
 
 const secretName = "codementor.geminiApiKey";
 let secretStorage: vscode.SecretStorage | undefined;
+const connectionListeners = new Set<() => void>();
+
+export function onDidChangeConnectionStatus(
+  listener: () => void
+): vscode.Disposable {
+  connectionListeners.add(listener);
+  return {
+    dispose() {
+      connectionListeners.delete(listener);
+    },
+  };
+}
+
+function notifyConnectionStatusChanged(): void {
+  for (const listener of connectionListeners) {
+    try {
+      listener();
+    } catch {
+      // Keep storage updates resilient if a UI listener fails.
+    }
+  }
+}
 
 export interface BackendProxyConfig {
   url: string;
@@ -13,6 +35,15 @@ export type ConnectionMode = "byok" | "proxy" | "unconfigured";
 export interface ConnectionStatus {
   mode: ConnectionMode;
   backendUrl?: string;
+}
+
+export class MissingGeminiKeyError extends Error {
+  public constructor(
+    message = "API key Gemini belum diatur. Buat key gratis di Google AI Studio lalu masukkan ke Kodingin."
+  ) {
+    super(message);
+    this.name = "MissingGeminiKeyError";
+  }
 }
 
 export function configureApiKeyStorage(storage: vscode.SecretStorage): void {
@@ -38,7 +69,7 @@ export async function getGeminiApiKey(): Promise<string> {
 
   const key = await getOptionalGeminiApiKey();
   if (!key) {
-    throw new Error(
+    throw new MissingGeminiKeyError(
       "API key Gemini belum diatur. Klik “Atur API key Gemini” di panel Kodingin."
     );
   }
@@ -88,11 +119,19 @@ export async function getConnectionStatus(): Promise<ConnectionStatus> {
   return { mode: "unconfigured" };
 }
 
+export async function ensureAiConfigured(): Promise<void> {
+  const status = await getConnectionStatus();
+  if (status.mode === "unconfigured") {
+    throw new MissingGeminiKeyError();
+  }
+}
+
 export async function saveGeminiApiKey(key: string): Promise<void> {
   if (!secretStorage) {
     throw new Error("Penyimpanan API key Kodingin belum siap.");
   }
   await secretStorage.store(secretName, key);
+  notifyConnectionStatusChanged();
 }
 
 export async function deleteGeminiApiKey(): Promise<void> {
@@ -100,4 +139,5 @@ export async function deleteGeminiApiKey(): Promise<void> {
     throw new Error("Penyimpanan API key Kodingin belum siap.");
   }
   await secretStorage.delete(secretName);
+  notifyConnectionStatusChanged();
 }

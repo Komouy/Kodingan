@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
-import { api } from "../services/api";
-import type { ComprehensionQuiz } from "../services/api";
+import { api, isComprehensionQuiz } from "../services/api";
+import { ensureAiConfigured } from "../services/apiKey";
 import { getSelectedCode } from "../services/editor";
+import { handleMissingGeminiKeyError } from "./apiKey";
 import {
   codeBlock,
   list,
@@ -14,6 +15,14 @@ import {
 export async function explainSelectedCode(): Promise<void> {
   const selected = getSelectedCode();
   if (!selected) return;
+
+  try {
+    await ensureAiConfigured();
+  } catch (err) {
+    if (await handleMissingGeminiKeyError(err)) return;
+    vscode.window.showErrorMessage(`Kodingin: ${(err as Error).message}`);
+    return;
+  }
 
   await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: "Kodingin: sedang menjelaskan kode..." },
@@ -55,35 +64,9 @@ export async function explainSelectedCode(): Promise<void> {
 
         showResult("Jelaskan Kode yang Dipilih", html);
       } catch (err) {
+        if (await handleMissingGeminiKeyError(err)) return;
         vscode.window.showErrorMessage(`Kodingin: ${(err as Error).message}`);
       }
     }
-  );
-}
-
-function isComprehensionQuiz(value: unknown): value is ComprehensionQuiz {
-  if (typeof value !== "object" || value === null) return false;
-  if (
-    !("question" in value) ||
-    !("options" in value) ||
-    !("correct_index" in value) ||
-    !("explanation" in value)
-  ) {
-    return false;
-  }
-  return (
-    typeof value.question === "string" &&
-    value.question.trim().length > 0 &&
-    Array.isArray(value.options) &&
-    value.options.length === 4 &&
-    value.options.every(
-      (option) => typeof option === "string" && option.trim().length > 0
-    ) &&
-    typeof value.correct_index === "number" &&
-    Number.isInteger(value.correct_index) &&
-    value.correct_index >= 0 &&
-    value.correct_index < value.options.length &&
-    typeof value.explanation === "string" &&
-    value.explanation.trim().length > 0
   );
 }

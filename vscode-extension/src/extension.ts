@@ -9,7 +9,12 @@ import {
   initializeMentorView,
 } from "./commands/mentor";
 import { HomeViewProvider } from "./providers/homeView";
-import { removeGeminiApiKey, setGeminiApiKey } from "./commands/apiKey";
+import {
+  openGeminiApiKeyGuide,
+  removeGeminiApiKey,
+  setGeminiApiKey,
+  setupGeminiApiKeyWithRedirect,
+} from "./commands/apiKey";
 import { configureApiKeyStorage } from "./services/apiKey";
 import { configureProjectMemoryStorage } from "./services/projectMemory";
 import {
@@ -44,14 +49,19 @@ export function activate(context: vscode.ExtensionContext): void {
       "codementor.askAboutSelection",
       askAboutCurrentSelection
     ),
-    vscode.commands.registerCommand("codementor.setGeminiApiKey", async () => {
-      await setGeminiApiKey();
-      homeView.refresh();
+    vscode.commands.registerCommand("codementor.setGeminiApiKey", () =>
+      setGeminiApiKey()
+    ),
+    vscode.commands.registerCommand(
+      "codementor.setupGeminiApiKeyWithRedirect",
+      () => setupGeminiApiKeyWithRedirect()
+    ),
+    vscode.commands.registerCommand("codementor.openGeminiApiKeyGuide", () => {
+      openGeminiApiKeyGuide();
     }),
-    vscode.commands.registerCommand("codementor.removeGeminiApiKey", async () => {
-      await removeGeminiApiKey();
-      homeView.refresh();
-    }),
+    vscode.commands.registerCommand("codementor.removeGeminiApiKey", () =>
+      removeGeminiApiKey()
+    ),
     vscode.commands.registerCommand("codementor.createProjectMemory", () =>
       createProjectMemory(homeView)
     ),
